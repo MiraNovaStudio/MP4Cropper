@@ -64,8 +64,15 @@ Section "VideoCropper"
   File "..\LICENSE"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\VideoCropper.lnk" "$INSTDIR\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe" 0
+  ; A shortcut directly in Programs is easy for Windows Search to miss. A folder
+  ; plus App Paths is what Start search and the Run dialog actually enumerate.
+  Delete "$SMPROGRAMS\VideoCropper.lnk"
+  CreateDirectory "$SMPROGRAMS\VideoCropper"
+  CreateShortcut "$SMPROGRAMS\VideoCropper\VideoCropper.lnk" "$INSTDIR\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe" 0
   CreateShortcut "$DESKTOP\VideoCropper.lnk" "$INSTDIR\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe" 0
+
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\VideoCropper.exe" "Path" "$INSTDIR"
 
   WriteRegStr HKCU "Software\VideoCropper" "InstallDir" "$INSTDIR"
 
@@ -80,6 +87,10 @@ Section "VideoCropper"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VideoCropper" "EstimatedSize" "$0"
+
+  ; SHCNE_CREATE so the new shortcut is indexed, then SHCNE_ASSOCCHANGED to refresh search.
+  System::Call 'shell32::SHChangeNotify(i 0x00000002, i 0x2005, w "$SMPROGRAMS\VideoCropper\VideoCropper.lnk", p 0)'
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
 SectionEnd
 
 Section "Uninstall"
@@ -89,10 +100,14 @@ Section "Uninstall"
   Delete "$INSTDIR\msvcp140.dll"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\Uninstall.exe"
+  Delete "$SMPROGRAMS\VideoCropper\VideoCropper.lnk"
+  RMDir "$SMPROGRAMS\VideoCropper"
   Delete "$SMPROGRAMS\VideoCropper.lnk"
   Delete "$DESKTOP\VideoCropper.lnk"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VideoCropper"
+  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\App Paths\VideoCropper.exe"
   DeleteRegKey HKCU "Software\VideoCropper"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0x1000, p 0, p 0)'
 SectionEnd

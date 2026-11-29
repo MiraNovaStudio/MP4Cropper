@@ -62,7 +62,7 @@ The script copies `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` f
 
 The setup file is written to `bin\VideoCropper-<version>-Setup.exe`. The version comes from `src\Version.h`.
 
-Running the setup installs VideoCropper to `%LOCALAPPDATA%\Programs\VideoCropper`, adds a Start menu shortcut, and lists it in Windows Settings under Apps. Uninstall from there, or run `Uninstall.exe` in the install folder.
+Running the setup installs VideoCropper to `%LOCALAPPDATA%\Programs\VideoCropper`, adds a Start menu shortcut and a desktop shortcut, and lists it in Windows Settings under Apps. Windows Search finds it from that Start menu shortcut. Uninstall from Settings, or run `Uninstall.exe` in the install folder.
 
 ## Notes
 
