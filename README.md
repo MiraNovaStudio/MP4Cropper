@@ -1,6 +1,6 @@
-# VideoCropper
+# MP4Cropper
 
-VideoCropper is a small Windows app for trimming an MP4 or MOV. Open a video, drag the timeline to choose what to keep, and save that range as a new MP4. The original is never overwritten.
+MP4Cropper is a small Windows app for trimming an MP4 or MOV. Open a video, drag the timeline to choose what to keep, and save that range as a new MP4. The original is never overwritten.
 
 ## What you can do
 
@@ -28,42 +28,42 @@ Saving re-encodes the selected range, so a long video takes a while. The status 
 
 You need Visual Studio 2022 or newer with the **Desktop development with C++** workload, the MSVC v145 toolset, and the Windows 10/11 SDK. The project is x64 only and uses C++17.
 
-Open `VideoCropper.sln`, choose **Release | x64**, and build. The executable is:
+Open `MP4Cropper.sln`, choose **Release | x64**, and build. The executable is:
 
 ```text
-bin\x64\Release\VideoCropper.exe
+bin\x64\Release\MP4Cropper.exe
 ```
 
 From a Developer Command Prompt:
 
 ```bat
-msbuild VideoCropper.sln /p:Configuration=Release /p:Platform=x64
+msbuild MP4Cropper.sln /p:Configuration=Release /p:Platform=x64
 ```
 
 You can also pass an MP4 or MOV on the command line and it opens on launch:
 
 ```bat
-VideoCropper.exe C:\Videos\clip.mp4
-VideoCropper.exe C:\Videos\clip.mov
+MP4Cropper.exe C:\Videos\clip.mp4
+MP4Cropper.exe C:\Videos\clip.mov
 ```
 
 ## Installer
 
-The setup program is built with [NSIS](https://nsis.sourceforge.io/) (Nullsoft Scriptable Install System). It packages the Release build together with the Visual C++ runtime libraries the app needs, then installs VideoCropper for the current user. No administrator prompt is required.
+The setup program is built with [NSIS](https://nsis.sourceforge.io/) (Nullsoft Scriptable Install System). It packages the Release build together with the Visual C++ runtime libraries the app needs, then installs MP4Cropper for the current user. No administrator prompt is required.
 
 1. Install [NSIS 3](https://nsis.sourceforge.io/Download).
-2. Build **Release | x64** so `bin\x64\Release\VideoCropper.exe` exists.
+2. Build **Release | x64** so `bin\x64\Release\MP4Cropper.exe` exists.
 3. Run:
 
 ```bat
 installer\build-installer.bat
 ```
 
-The script copies `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` from your Visual Studio redistributable folder, then compiles `installer\VideoCropper.nsi`.
+The script copies `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` from your Visual Studio redistributable folder, then compiles `installer\MP4Cropper.nsi`.
 
-The setup file is written to `bin\VideoCropper-<version>-Setup.exe`. The version comes from `src\Version.h`.
+The setup file is written to `bin\MP4Cropper-<version>-Setup.exe`. The version comes from `src\Version.h`.
 
-Running the setup installs VideoCropper to `%LOCALAPPDATA%\Programs\VideoCropper`, adds a Start menu shortcut and a desktop shortcut, and lists it in Windows Settings under Apps. Windows Search finds it from that Start menu shortcut. Uninstall from Settings, or run `Uninstall.exe` in the install folder.
+Running the setup installs MP4Cropper to `%LOCALAPPDATA%\Programs\MP4Cropper`, adds a Start menu shortcut and a desktop shortcut, and lists it in Windows Settings under Apps. Windows Search finds it from that Start menu shortcut. Uninstall from Settings, or run `Uninstall.exe` in the install folder.
 
 ## Notes
 

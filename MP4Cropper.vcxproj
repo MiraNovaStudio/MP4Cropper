@@ -14,7 +14,7 @@
     <VCProjectVersion>17.0</VCProjectVersion>
     <ProjectGuid>{54994FAF-E335-42F8-9384-5AC32A1BD3C3}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
-    <RootNamespace>VideoCropper</RootNamespace>
+    <RootNamespace>MP4Cropper</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
@@ -94,7 +94,7 @@
     <ClInclude Include="src\resource.h" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="src\VideoCropper.rc" />
+    <ResourceCompile Include="src\MP4Cropper.rc" />
   </ItemGroup>
   <ItemGroup>
     <Manifest Include="src\app.manifest" />

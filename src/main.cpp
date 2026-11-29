@@ -348,7 +348,7 @@ void OpenPath(App* app, const std::wstring& path) {
         return;
     }
     if (!IsVideoPath(path)) {
-        MessageBoxW(app->hwnd, L"Open an MP4 or MOV file.", L"Video Cropper", MB_ICONINFORMATION);
+        MessageBoxW(app->hwnd, L"Open an MP4 or MOV file.", L"MP4Cropper", MB_ICONINFORMATION);
         return;
     }
     if (app->playing) {
@@ -371,12 +371,12 @@ void OpenPath(App* app, const std::wstring& path) {
     UpdateAudioIndicator(app);
     PushTimeline(app);
     InvalidateRect(app->video, nullptr, TRUE);
-    SetWindowTextW(app->hwnd, (L"VideoCropper | " + FileNameOf(path)).c_str());
+    SetWindowTextW(app->hwnd, (L"MP4Cropper | " + FileNameOf(path)).c_str());
     SetStatus(app, L"Loading...");
     if (!app->player.Open(path)) {
-        SetWindowTextW(app->hwnd, L"VideoCropper");
+        SetWindowTextW(app->hwnd, L"MP4Cropper");
         SetStatus(app, app->player.LastError());
-        MessageBoxW(app->hwnd, app->player.LastError().c_str(), L"Video Cropper", MB_ICONWARNING);
+        MessageBoxW(app->hwnd, app->player.LastError().c_str(), L"MP4Cropper", MB_ICONWARNING);
         return;
     }
     app->path = path;
@@ -498,7 +498,7 @@ void FinishExport(App* app, ExportResult* result) {
             app->restoring = false;
             app->mediaReady = false;
             UpdateChrome(app);
-            MessageBoxW(app->hwnd, app->player.LastError().c_str(), L"Video Cropper", MB_ICONWARNING);
+            MessageBoxW(app->hwnd, app->player.LastError().c_str(), L"MP4Cropper", MB_ICONWARNING);
         }
     }
 
@@ -506,7 +506,7 @@ void FinishExport(App* app, ExportResult* result) {
         SetStatus(app, L"Export cancelled.");
     } else if (!owned->ok) {
         SetStatus(app, owned->message);
-        MessageBoxW(app->hwnd, owned->message.c_str(), L"Video Cropper", MB_ICONWARNING);
+        MessageBoxW(app->hwnd, owned->message.c_str(), L"MP4Cropper", MB_ICONWARNING);
     } else {
         SetStatus(app, L"Saved " + owned->message);
     }
@@ -523,11 +523,11 @@ void StartExport(App* app) {
         return;
     }
     if (!IsMp4Path(output)) {
-        MessageBoxW(app->hwnd, L"Save the video as an MP4 file.", L"Video Cropper", MB_ICONINFORMATION);
+        MessageBoxW(app->hwnd, L"Save the video as an MP4 file.", L"MP4Cropper", MB_ICONINFORMATION);
         return;
     }
     if (SamePath(app->path, output)) {
-        MessageBoxW(app->hwnd, L"Choose a different file name. The original is left untouched.", L"Video Cropper",
+        MessageBoxW(app->hwnd, L"Choose a different file name. The original is left untouched.", L"MP4Cropper",
                     MB_ICONINFORMATION);
         return;
     }
@@ -563,7 +563,7 @@ void StartExport(App* app) {
         UpdateChrome(app);
         app->restoring = true;
         app->player.Open(app->path);
-        MessageBoxW(app->hwnd, L"Couldn't start the export.", L"Video Cropper", MB_ICONWARNING);
+        MessageBoxW(app->hwnd, L"Couldn't start the export.", L"MP4Cropper", MB_ICONWARNING);
     }
 }
 
@@ -605,7 +605,7 @@ void OnPlayerEvent(App* app, DWORD event, int generation) {
             UpdateChrome(app);
             const std::wstring message = app->player.ConsumeError();
             SetStatus(app, message);
-            MessageBoxW(app->hwnd, message.c_str(), L"Video Cropper", MB_ICONWARNING);
+            MessageBoxW(app->hwnd, message.c_str(), L"MP4Cropper", MB_ICONWARNING);
         }
         break;
     default:
@@ -676,14 +676,14 @@ void PaintAbout(HWND hwnd, AboutState* state) {
     title.bottom = title.top + S(40);
     SetTextColor(hdc, Theme::Text);
     HGDIOBJ oldFont = SelectObject(hdc, state->titleFont);
-    DrawTextW(hdc, L"VideoCropper", -1, &title, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, L"MP4Cropper", -1, &title, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     RECT version = client;
     version.top = S(92);
     version.bottom = version.top + S(28);
     SetTextColor(hdc, Theme::Label);
     SelectObject(hdc, state->versionFont);
-    DrawTextW(hdc, L"Version " VIDEOCROPPER_VERSION_STRINGW, -1, &version, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, L"Version " MP4CROPPER_VERSION_STRINGW, -1, &version, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     RECT credit = client;
     credit.top = S(148);
@@ -841,7 +841,7 @@ void ShowAbout(HWND owner) {
     const int y = ownerRect.top + ((ownerRect.bottom - ownerRect.top) - height) / 2;
 
     EnableWindow(owner, FALSE);
-    HWND dialog = CreateWindowExW(WS_EX_TOPMOST, L"VideoCropperAbout", L"About VideoCropper", WS_POPUP | WS_VISIBLE, x,
+    HWND dialog = CreateWindowExW(WS_EX_TOPMOST, L"MP4CropperAbout", L"About MP4Cropper", WS_POPUP | WS_VISIBLE, x,
                                   y, width, height, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (dialog == nullptr) {
         EnableWindow(owner, TRUE);
@@ -1287,15 +1287,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         app->saveButton = CreatePill(hwnd, IDC_SAVE, L"Save Crop", app->instance);
         app->stripButton = CreatePill(hwnd, IDC_STRIP, L"Strip Audio", app->instance);
         app->exitButton = CreatePill(hwnd, IDC_EXIT, L"Exit", app->instance);
-        app->status = CreateWindowExW(0, L"VideoCropperStatus", L"Open an MP4 or MOV to get started.", WS_CHILD | WS_VISIBLE, 0,
+        app->status = CreateWindowExW(0, L"MP4CropperStatus", L"Open an MP4 or MOV to get started.", WS_CHILD | WS_VISIBLE, 0,
                                      0, 80, 28, hwnd, nullptr, app->instance, nullptr);
         app->noAudioLabel =
-            CreateWindowExW(0, L"VideoCropperNoAudio", L"No audio", WS_CHILD, 0, 0, 80, 28, hwnd, nullptr, app->instance,
+            CreateWindowExW(0, L"MP4CropperNoAudio", L"No audio", WS_CHILD, 0, 0, 80, 28, hwnd, nullptr, app->instance,
                             nullptr);
-        app->aboutLink = CreateWindowExW(0, L"VideoCropperAboutLink", L"ABOUT", WS_CHILD | WS_VISIBLE, 0, 0, 80, 28, hwnd,
+        app->aboutLink = CreateWindowExW(0, L"MP4CropperAboutLink", L"ABOUT", WS_CHILD | WS_VISIBLE, 0, 0, 80, 28, hwnd,
                                          reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_ABOUT)), app->instance,
                                          nullptr);
-        app->video = CreateWindowExW(0, L"VideoCropperView", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 80, 80,
+        app->video = CreateWindowExW(0, L"MP4CropperView", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 80, 80,
                                      hwnd, nullptr, app->instance, app);
         if (!app->timeline.Create(hwnd)) {
             return -1;
@@ -1303,7 +1303,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         ApplyFont(app);
         Layout(app);
         if (!app->player.Initialize(app->video, hwnd)) {
-            MessageBoxW(hwnd, app->player.LastError().c_str(), L"Video Cropper", MB_ICONWARNING);
+            MessageBoxW(hwnd, app->player.LastError().c_str(), L"MP4Cropper", MB_ICONWARNING);
             return -1;
         }
         app->timeline.onChanged = [app](TimelineChange change) {
@@ -1468,7 +1468,7 @@ bool RegisterClasses(HINSTANCE instance) {
     main.cbSize = sizeof(main);
     main.lpfnWndProc = WndProc;
     main.hInstance = instance;
-    main.lpszClassName = L"VideoCropperMain";
+    main.lpszClassName = L"MP4CropperMain";
     main.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     main.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                                                GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
@@ -1482,32 +1482,32 @@ bool RegisterClasses(HINSTANCE instance) {
     WNDCLASSW about{};
     about.lpfnWndProc = AboutProc;
     about.hInstance = instance;
-    about.lpszClassName = L"VideoCropperAbout";
+    about.lpszClassName = L"MP4CropperAbout";
     about.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     about.style = CS_DROPSHADOW;
 
     WNDCLASSW aboutLink{};
     aboutLink.lpfnWndProc = AboutLinkProc;
     aboutLink.hInstance = instance;
-    aboutLink.lpszClassName = L"VideoCropperAboutLink";
+    aboutLink.lpszClassName = L"MP4CropperAboutLink";
     aboutLink.hCursor = LoadCursorW(nullptr, IDC_HAND);
 
     WNDCLASSW status{};
     status.lpfnWndProc = StatusProc;
     status.hInstance = instance;
-    status.lpszClassName = L"VideoCropperStatus";
+    status.lpszClassName = L"MP4CropperStatus";
     status.hCursor = LoadCursorW(nullptr, IDC_ARROW);
 
     WNDCLASSW noAudio{};
     noAudio.lpfnWndProc = NoAudioProc;
     noAudio.hInstance = instance;
-    noAudio.lpszClassName = L"VideoCropperNoAudio";
+    noAudio.lpszClassName = L"MP4CropperNoAudio";
     noAudio.hCursor = LoadCursorW(nullptr, IDC_ARROW);
 
     WNDCLASSW view{};
     view.lpfnWndProc = VideoProc;
     view.hInstance = instance;
-    view.lpszClassName = L"VideoCropperView";
+    view.lpszClassName = L"MP4CropperView";
     view.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     view.hbrBackground = nullptr;
 
@@ -1557,7 +1557,7 @@ int RunProbe(const std::wstring& path) {
 
 int RunExportCli(int argc, wchar_t** argv) {
     if (argc < 6) {
-        CliWrite(L"Usage: VideoCropper --export input.mp4 output.mp4 startSec endSec [strip]");
+        CliWrite(L"Usage: MP4Cropper --export input.mp4 output.mp4 startSec endSec [strip]");
         return 2;
     }
     ExportRequest request;
@@ -1575,9 +1575,9 @@ int RunSelfTest() {
     wchar_t temp[MAX_PATH];
     GetTempPathW(MAX_PATH, temp);
     const std::wstring dir = temp;
-    const std::wstring source = dir + L"VideoCropper-selftest.mp4";
-    const std::wstring cropped = dir + L"VideoCropper-selftest-cropped.mp4";
-    const std::wstring silent = dir + L"VideoCropper-selftest-silent.mp4";
+    const std::wstring source = dir + L"MP4Cropper-selftest.mp4";
+    const std::wstring cropped = dir + L"MP4Cropper-selftest-cropped.mp4";
+    const std::wstring silent = dir + L"MP4Cropper-selftest-silent.mp4";
     DeleteFileW(source.c_str());
     DeleteFileW(cropped.c_str());
     DeleteFileW(silent.c_str());
@@ -1709,7 +1709,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const int x = std::max(0, (GetSystemMetrics(SM_CXSCREEN) - width) / 2);
     const int y = std::max(0, (GetSystemMetrics(SM_CYSCREEN) - height) / 2);
 
-    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_ACCEPTFILES, L"VideoCropperMain", L"VideoCropper",
+    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_ACCEPTFILES, L"MP4CropperMain", L"MP4Cropper",
                                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, x, y, width, height, nullptr, nullptr, instance,
                                 app.get());
     if (hwnd == nullptr) {

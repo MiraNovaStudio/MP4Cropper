@@ -52,7 +52,7 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="src\VideoCropper.rc">
+    <ResourceCompile Include="src\MP4Cropper.rc">
       <Filter>Resource Files</Filter>
     </ResourceCompile>
   </ItemGroup>

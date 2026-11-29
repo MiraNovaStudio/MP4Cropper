@@ -73,7 +73,7 @@ bool Timeline::Create(HWND parent) {
         WNDCLASSW wc{};
         wc.lpfnWndProc = Timeline::WndProc;
         wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpszClassName = L"VideoCropperTimeline";
+        wc.lpszClassName = L"MP4CropperTimeline";
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
         wc.style = CS_DBLCLKS;
         if (RegisterClassW(&wc) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
@@ -82,7 +82,7 @@ bool Timeline::Create(HWND parent) {
         registered = true;
     }
 
-    hwnd_ = CreateWindowExW(0, L"VideoCropperTimeline", L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 40, parent,
+    hwnd_ = CreateWindowExW(0, L"MP4CropperTimeline", L"", WS_CHILD | WS_VISIBLE, 0, 0, 100, 40, parent,
                             nullptr, GetModuleHandleW(nullptr), this);
     return hwnd_ != nullptr;
 }

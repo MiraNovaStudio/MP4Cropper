@@ -2,8 +2,8 @@
 setlocal EnableExtensions
 cd /d "%~dp0.."
 
-if not exist "bin\x64\Release\VideoCropper.exe" (
-  echo Build Release ^| x64 first. bin\x64\Release\VideoCropper.exe was not found.
+if not exist "bin\x64\Release\MP4Cropper.exe" (
+  echo Build Release ^| x64 first. bin\x64\Release\MP4Cropper.exe was not found.
   exit /b 1
 )
 
@@ -52,5 +52,5 @@ if not defined MAKENSIS (
 )
 
 echo Building installer with %MAKENSIS%
-"%MAKENSIS%" "%~dp0VideoCropper.nsi"
+"%MAKENSIS%" "%~dp0MP4Cropper.nsi"
 exit /b %ERRORLEVEL%
