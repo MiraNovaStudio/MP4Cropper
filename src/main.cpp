@@ -1,6 +1,7 @@
 #include "Util.h"
 
 #include "Exporter.h"
+#include "resource.h"
 #include "Messages.h"
 #include "Player.h"
 #include "Timeline.h"
@@ -48,8 +49,6 @@ struct App {
     HWND noAudioLabel = nullptr;
     HWND aboutLink = nullptr;
     HWND hotButton = nullptr;
-    HICON icon = nullptr;
-    HICON iconSmall = nullptr;
     HFONT font = nullptr;
     HBRUSH background = nullptr;
     HBRUSH black = nullptr;
@@ -1196,54 +1195,6 @@ void EnableDarkTitle(HWND hwnd) {
     DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &caption, sizeof(caption));
 }
 
-HICON MakeCropIcon(int size) {
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = size;
-    info.bmiHeader.biHeight = -size;
-    info.bmiHeader.biPlanes = 1;
-    info.bmiHeader.biBitCount = 32;
-    info.bmiHeader.biCompression = BI_RGB;
-    void* bits = nullptr;
-    HDC screen = GetDC(nullptr);
-    HBITMAP color = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-    HBITMAP mask = CreateBitmap(size, size, 1, 1, nullptr);
-    HDC memory = CreateCompatibleDC(screen);
-    HGDIOBJ previous = SelectObject(memory, color);
-    {
-        Gdiplus::Graphics g(memory);
-        g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-        g.Clear(ToColor(Theme::Window));
-        const float s = static_cast<float>(size);
-        Gdiplus::Pen pen(Gdiplus::Color(255, 255, 255, 255), std::max(2.2f, s * 0.14f));
-        pen.SetStartCap(Gdiplus::LineCapRound);
-        pen.SetEndCap(Gdiplus::LineCapRound);
-        const float a = s * 0.18f;
-        const float b = s * 0.42f;
-        const float c = s * 0.58f;
-        const float d = s * 0.82f;
-        g.DrawLine(&pen, a, b, a, a);
-        g.DrawLine(&pen, a, a, b, a);
-        g.DrawLine(&pen, c, a, d, a);
-        g.DrawLine(&pen, d, a, d, b);
-        g.DrawLine(&pen, d, c, d, d);
-        g.DrawLine(&pen, d, d, c, d);
-        g.DrawLine(&pen, b, d, a, d);
-        g.DrawLine(&pen, a, d, a, c);
-    }
-    SelectObject(memory, previous);
-    ICONINFO iconInfo{};
-    iconInfo.fIcon = TRUE;
-    iconInfo.hbmColor = color;
-    iconInfo.hbmMask = mask;
-    HICON icon = CreateIconIndirect(&iconInfo);
-    DeleteObject(color);
-    DeleteObject(mask);
-    DeleteDC(memory);
-    ReleaseDC(nullptr, screen);
-    return icon;
-}
-
 void PaintVideoFrame(App* app, HDC hdc) {
     if (app->video == nullptr) {
         return;
@@ -1282,10 +1233,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         app->background = CreateSolidBrush(Theme::Window);
         app->black = CreateSolidBrush(RGB(0, 0, 0));
         EnableDarkTitle(hwnd);
-        app->icon = MakeCropIcon(32);
-        app->iconSmall = MakeCropIcon(16);
-        SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(app->icon));
-        SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(app->iconSmall));
         app->openButton = CreatePill(hwnd, IDC_OPEN, L"Open MP4", app->instance);
         app->playButton = CreatePill(hwnd, IDC_PLAY, L"Play", app->instance);
         app->saveButton = CreatePill(hwnd, IDC_SAVE, L"Save Crop", app->instance);
@@ -1450,14 +1397,6 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             DeleteObject(app->black);
             app->black = nullptr;
         }
-        if (app->icon != nullptr) {
-            DestroyIcon(app->icon);
-            app->icon = nullptr;
-        }
-        if (app->iconSmall != nullptr) {
-            DestroyIcon(app->iconSmall);
-            app->iconSmall = nullptr;
-        }
         PostQuitMessage(0);
         return 0;
     default:
@@ -1467,12 +1406,18 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 }
 
 bool RegisterClasses(HINSTANCE instance) {
-    WNDCLASSW main{};
+    WNDCLASSEXW main{};
+    main.cbSize = sizeof(main);
     main.lpfnWndProc = WndProc;
     main.hInstance = instance;
     main.lpszClassName = L"VideoCropperMain";
     main.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    main.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    main.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                               GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON),
+                                               LR_DEFAULTCOLOR | LR_SHARED));
+    main.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
+                                                 GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON),
+                                                 LR_DEFAULTCOLOR | LR_SHARED));
     main.hbrBackground = nullptr;
     main.style = CS_HREDRAW | CS_VREDRAW;
 
@@ -1508,7 +1453,7 @@ bool RegisterClasses(HINSTANCE instance) {
     view.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     view.hbrBackground = nullptr;
 
-    if (RegisterClassW(&main) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+    if (RegisterClassExW(&main) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return false;
     }
     if (RegisterClassW(&view) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {

@@ -3,6 +3,9 @@ Unicode true
 ManifestDPIAware true
 SetCompressor /SOLID lzma
 
+!define MUI_ICON "..\src\app.ico"
+!define MUI_UNICON "..\src\app.ico"
+
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "x64.nsh"
@@ -16,6 +19,8 @@ InstallDir "$LOCALAPPDATA\Programs\VideoCropper"
 InstallDirRegKey HKCU "Software\VideoCropper" "InstallDir"
 RequestExecutionLevel user
 BrandingText "MiraNova Studio"
+Icon "..\src\app.ico"
+UninstallIcon "..\src\app.ico"
 
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "VideoCropper Setup"
@@ -60,6 +65,7 @@ Section "VideoCropper"
 
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\VideoCropper.lnk" "$INSTDIR\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe" 0
+  CreateShortcut "$DESKTOP\VideoCropper.lnk" "$INSTDIR\VideoCropper.exe" "" "$INSTDIR\VideoCropper.exe" 0
 
   WriteRegStr HKCU "Software\VideoCropper" "InstallDir" "$INSTDIR"
 
@@ -84,6 +90,7 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\Uninstall.exe"
   Delete "$SMPROGRAMS\VideoCropper.lnk"
+  Delete "$DESKTOP\VideoCropper.lnk"
   RMDir "$INSTDIR"
 
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\VideoCropper"

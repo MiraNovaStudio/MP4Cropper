@@ -91,6 +91,7 @@
     <ClInclude Include="src\UiTheme.h" />
     <ClInclude Include="src\Messages.h" />
     <ClInclude Include="src\Version.h" />
+    <ClInclude Include="src\resource.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="src\VideoCropper.rc" />
