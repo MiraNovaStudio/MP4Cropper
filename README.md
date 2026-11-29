@@ -9,7 +9,7 @@ MP4Cropper is a small Windows app for trimming an MP4 or MOV. Open a video, drag
 - Drag the left handle to crop the beginning and the right handle to crop the end. Click the bar to preview a frame.
 - **Strip Audio** is a toggle. On mutes the preview and shows **No audio**. Off brings the audio back. Save Crop drops the audio only while the toggle is on.
 - If the file already has no audio track, **No audio** stays on and the saved video is silent.
-- **Save Crop** writes a new MP4. The suggested name is `name_cropped.mp4`, or `name_noaudio.mp4` when audio is stripped.
+- **Save Crop** writes a new MP4. A MOV is saved as an MP4 too; the app does not write another MOV. The suggested name is `name_cropped.mp4`, or `name_noaudio.mp4` when audio is stripped.
 - **Exit** closes the window. **ABOUT** opens the version dialog.
 
 Saving re-encodes the selected range, so a long video takes a while. The status line shows progress. While a save is running, **Play** becomes **Cancel**.
@@ -67,7 +67,7 @@ Running the setup installs MP4Cropper to `%LOCALAPPDATA%\Programs\MP4Cropper`, a
 
 ## Notes
 
-Open an MP4 or a MOV that Windows Media Foundation can read, usually H.264 or HEVC with AAC. ProRes and other QuickTime-only codecs are not supported. Save Crop always writes an MP4, encoded as H.264 video and AAC audio. Preview uses Media Foundation and Direct3D 11.
+Open an MP4 or a MOV that Windows Media Foundation can read, usually H.264 or HEVC with AAC. ProRes and other QuickTime-only codecs are not supported. Save Crop always writes an MP4, including when the source is a MOV. The saved file is H.264 video and AAC audio. Preview uses Media Foundation and Direct3D 11.
 
 ## Version
 

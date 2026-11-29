@@ -351,6 +351,14 @@ void OpenPath(App* app, const std::wstring& path) {
         MessageBoxW(app->hwnd, L"Open an MP4 or MOV file.", L"MP4Cropper", MB_ICONINFORMATION);
         return;
     }
+    if (HasExtension(path, L".mov")) {
+        const int choice = MessageBoxW(app->hwnd,
+                                       L"This MOV will be saved as an MP4. The original file is left unchanged.",
+                                       L"MP4Cropper", MB_OKCANCEL | MB_ICONWARNING);
+        if (choice != IDOK) {
+            return;
+        }
+    }
     if (app->playing) {
         app->player.Pause();
         app->playing = false;
