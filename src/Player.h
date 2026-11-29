@@ -28,6 +28,9 @@ public:
     void SetMuted(bool muted);
     void Seek(double seconds);
     bool Present();
+    // Draws a saving meter into the preview. The preview window is a flip-model
+    // swap chain, so ordinary window painting stays invisible after the first frame.
+    void ShowExportProgress(int percent);
     void Resize(int width, int height);
     void RequestFrame();
 

@@ -1,10 +1,10 @@
 # VideoCropper
 
-VideoCropper is a small Windows app for trimming an MP4. Open a video, drag the timeline to choose what to keep, and save that range as a new file. The original is never overwritten.
+VideoCropper is a small Windows app for trimming an MP4 or MOV. Open a video, drag the timeline to choose what to keep, and save that range as a new MP4. The original is never overwritten.
 
 ## What you can do
 
-- Open an MP4 from the **Open MP4** button, or drop one onto the window.
+- Open an MP4 or MOV from the **Open Video** button, or drop one onto the window.
 - Preview the video. Playback stays inside the kept range and stops at the end handle.
 - Drag the left handle to crop the beginning and the right handle to crop the end. Click the bar to preview a frame.
 - **Strip Audio** is a toggle. On mutes the preview and shows **No audio**. Off brings the audio back. Save Crop drops the audio only while the toggle is on.
@@ -40,10 +40,11 @@ From a Developer Command Prompt:
 msbuild VideoCropper.sln /p:Configuration=Release /p:Platform=x64
 ```
 
-You can also pass an MP4 on the command line and it opens on launch:
+You can also pass an MP4 or MOV on the command line and it opens on launch:
 
 ```bat
 VideoCropper.exe C:\Videos\clip.mp4
+VideoCropper.exe C:\Videos\clip.mov
 ```
 
 ## Installer
@@ -66,11 +67,11 @@ Running the setup installs VideoCropper to `%LOCALAPPDATA%\Programs\VideoCropper
 
 ## Notes
 
-Only MP4 files are supported. The preview uses Media Foundation and Direct3D 11. Save Crop encodes H.264 video and AAC audio for the kept range.
+Open an MP4 or a MOV that Windows Media Foundation can read, usually H.264 or HEVC with AAC. ProRes and other QuickTime-only codecs are not supported. Save Crop always writes an MP4, encoded as H.264 video and AAC audio. Preview uses Media Foundation and Direct3D 11.
 
 ## Version
 
-Version 0.1.2. 
+Version 0.1.3. 
 
 ## License
 

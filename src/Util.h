@@ -53,15 +53,20 @@ inline std::wstring HrMessage(HRESULT hr) {
     return text;
 }
 
-inline bool IsMp4Path(const std::wstring& path) {
-    if (path.size() < 4) {
+inline bool HasExtension(const std::wstring& path, const wchar_t* extension) {
+    const size_t length = wcslen(extension);
+    if (path.size() < length) {
         return false;
     }
-    std::wstring ext = path.substr(path.size() - 4);
-    for (wchar_t& c : ext) {
-        c = static_cast<wchar_t>(towlower(c));
-    }
-    return ext == L".mp4";
+    return _wcsnicmp(path.c_str() + (path.size() - length), extension, length) == 0;
+}
+
+inline bool IsMp4Path(const std::wstring& path) {
+    return HasExtension(path, L".mp4");
+}
+
+inline bool IsVideoPath(const std::wstring& path) {
+    return IsMp4Path(path) || HasExtension(path, L".mov");
 }
 
 inline std::wstring FileNameOf(const std::wstring& path) {

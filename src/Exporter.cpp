@@ -111,6 +111,192 @@ HRESULT RequestPcm(IMFSourceReader* reader, DWORD audioIndex, UINT32 rate, UINT3
     return reader->SetCurrentMediaType(audioIndex, nullptr, type.Get());
 }
 
+HRESULT RequestPcmPartial(IMFSourceReader* reader, DWORD audioIndex) {
+    ComPtr<IMFMediaType> type;
+    HRESULT hr = MFCreateMediaType(&type);
+    if (FAILED(hr)) {
+        return hr;
+    }
+    type->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+    type->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
+    type->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+    return reader->SetCurrentMediaType(audioIndex, nullptr, type.Get());
+}
+
+HRESULT OpenSourceReader(const wchar_t* path, bool videoProcessing, bool hardware, IMFSourceReader** reader) {
+    ComPtr<IMFAttributes> attributes;
+    HRESULT hr = MFCreateAttributes(&attributes, 2);
+    if (FAILED(hr)) {
+        return hr;
+    }
+    attributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware ? TRUE : FALSE);
+    if (videoProcessing) {
+        attributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+    }
+    return MFCreateSourceReaderFromURL(path, attributes.Get(), reader);
+}
+
+bool IsAacSubtype(const GUID& subtype) {
+    if (subtype == MFAudioFormat_AAC) {
+        return true;
+    }
+    switch (subtype.Data1) {
+    case 0x00FF:
+    case 0x1600:
+    case 0x1602:
+    case 0x1610:
+    case 0x6134706D:
+        return true;
+    default:
+        return false;
+    }
+}
+
+HRESULT CloneMediaType(IMFMediaType* source, IMFMediaType** copy) {
+    ComPtr<IMFMediaType> type;
+    HRESULT hr = MFCreateMediaType(&type);
+    if (FAILED(hr)) {
+        return hr;
+    }
+    hr = source->CopyAllItems(type.Get());
+    if (FAILED(hr)) {
+        return hr;
+    }
+    *copy = type.Detach();
+    return S_OK;
+}
+
+void ReadAudioLayout(IMFMediaType* type, UINT32& rate, UINT32& channels, UINT32& bytesPerSecond, UINT32& blockAlign) {
+    rate = 0;
+    channels = 0;
+    bytesPerSecond = 0;
+    blockAlign = 0;
+    if (type == nullptr) {
+        return;
+    }
+    type->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate);
+    type->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
+    type->GetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, &bytesPerSecond);
+    type->GetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, &blockAlign);
+    if (bytesPerSecond == 0 && rate > 0 && blockAlign > 0) {
+        bytesPerSecond = rate * blockAlign;
+    }
+}
+
+struct PreparedAudio {
+    ComPtr<IMFSourceReader> reader;
+    DWORD index = 0;
+    ComPtr<IMFMediaType> inputType;
+    bool compressed = false;
+    UINT32 sampleRate = 0;
+    UINT32 channels = 0;
+    UINT32 bytesPerSecond = 0;
+    UINT32 blockAlign = 0;
+};
+
+// S_FALSE means the file has no audio track. A failed HRESULT means the track could not be read.
+HRESULT PrepareAudio(const std::wstring& path, PreparedAudio& audio) {
+    HRESULT hr = OpenSourceReader(path.c_str(), false, false, &audio.reader);
+    if (FAILED(hr)) {
+        return hr;
+    }
+
+    DWORD videoIndex = MAXDWORD;
+    DWORD audioIndex = MAXDWORD;
+    if (!FindStreams(audio.reader.Get(), videoIndex, audioIndex) || audioIndex == MAXDWORD) {
+        audio.reader.Reset();
+        return S_FALSE;
+    }
+
+    audio.index = audioIndex;
+    audio.reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+    audio.reader->SetStreamSelection(audioIndex, TRUE);
+
+    ComPtr<IMFMediaType> native;
+    hr = audio.reader->GetNativeMediaType(audioIndex, 0, &native);
+    if (FAILED(hr)) {
+        return hr;
+    }
+
+    GUID subtype = GUID_NULL;
+    native->GetGUID(MF_MT_SUBTYPE, &subtype);
+    UINT32 nativeRate = 44100;
+    UINT32 nativeChannels = 2;
+    UINT32 nativeBits = 0;
+    native->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &nativeRate);
+    native->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &nativeChannels);
+    native->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, &nativeBits);
+    if (nativeChannels == 0) {
+        nativeChannels = 2;
+    }
+    if (nativeRate == 0) {
+        nativeRate = 44100;
+    }
+    const UINT32 requestedChannels = nativeChannels == 1 ? 1u : 2u;
+    const UINT32 requestedRate = NearestAacRate(nativeRate);
+
+    bool decoded = false;
+    if (subtype == MFAudioFormat_PCM && nativeBits == 16 && nativeChannels > 0 && nativeChannels <= 2) {
+        decoded = SUCCEEDED(audio.reader->SetCurrentMediaType(audioIndex, nullptr, native.Get()));
+    }
+
+    const UINT32 rates[] = {requestedRate, nativeRate, 48000u, 44100u};
+    const UINT32 channelSets[] = {requestedChannels, 2u, 1u};
+    for (UINT32 rate : rates) {
+        if (decoded || rate == 0) {
+            break;
+        }
+        for (UINT32 channels : channelSets) {
+            if (channels == 0) {
+                continue;
+            }
+            if (SUCCEEDED(RequestPcm(audio.reader.Get(), audioIndex, rate, channels))) {
+                decoded = true;
+                break;
+            }
+        }
+    }
+    if (!decoded) {
+        decoded = SUCCEEDED(RequestPcmPartial(audio.reader.Get(), audioIndex));
+    }
+
+    if (decoded) {
+        hr = audio.reader->GetCurrentMediaType(audioIndex, &audio.inputType);
+        if (FAILED(hr)) {
+            return hr;
+        }
+        ReadAudioLayout(audio.inputType.Get(), audio.sampleRate, audio.channels, audio.bytesPerSecond, audio.blockAlign);
+        if (audio.channels > 2 && SUCCEEDED(RequestPcm(audio.reader.Get(), audioIndex, NearestAacRate(audio.sampleRate), 2))) {
+            hr = audio.reader->GetCurrentMediaType(audioIndex, &audio.inputType);
+            if (FAILED(hr)) {
+                return hr;
+            }
+            ReadAudioLayout(audio.inputType.Get(), audio.sampleRate, audio.channels, audio.bytesPerSecond,
+                            audio.blockAlign);
+        }
+        if (audio.sampleRate == 0 || audio.channels == 0 || audio.blockAlign == 0) {
+            return E_FAIL;
+        }
+        audio.compressed = false;
+        return S_OK;
+    }
+
+    if (!IsAacSubtype(subtype)) {
+        return MF_E_TOPO_CODEC_NOT_FOUND;
+    }
+
+    audio.inputType = native;
+    audio.compressed = true;
+    ReadAudioLayout(native.Get(), audio.sampleRate, audio.channels, audio.bytesPerSecond, audio.blockAlign);
+    if (audio.sampleRate == 0) {
+        audio.sampleRate = nativeRate;
+    }
+    if (audio.channels == 0) {
+        audio.channels = requestedChannels;
+    }
+    return S_OK;
+}
+
 HRESULT SeekTo(IMFSourceReader* reader, LONGLONG startHns) {
     PROPVARIANT pos{};
     pos.vt = VT_I8;
@@ -172,8 +358,8 @@ HRESULT TrimAudioBuffer(IMFSample* sample, LONGLONG sampleStart, LONGLONG rangeS
 }
 
 // Returns S_OK to write, S_FALSE to skip, and S_FALSE with *stop set when the stream is past the end.
-HRESULT FitSample(IMFSample* sample, LONGLONG startHns, LONGLONG endHns, bool isAudio, UINT32 bytesPerSecond,
-                  UINT32 blockAlign, LONGLONG defaultDuration, bool& stop) {
+HRESULT FitSample(IMFSample* sample, LONGLONG startHns, LONGLONG endHns, bool isAudio, bool trimAudio,
+                  UINT32 bytesPerSecond, UINT32 blockAlign, LONGLONG defaultDuration, bool& stop) {
     stop = false;
     LONGLONG timestamp = 0;
     if (FAILED(sample->GetSampleTime(&timestamp))) {
@@ -196,6 +382,12 @@ HRESULT FitSample(IMFSample* sample, LONGLONG startHns, LONGLONG endHns, bool is
     if (rangeEnd <= rangeStart) {
         return S_FALSE;
     }
+    if (!trimAudio && isAudio) {
+        const LONGLONG outTime = timestamp > startHns ? timestamp - startHns : 0;
+        sample->SetSampleTime(outTime);
+        sample->SetSampleDuration(duration);
+        return S_OK;
+    }
     if (isAudio && (rangeStart != timestamp || rangeEnd != timestamp + duration)) {
         const HRESULT hr =
             TrimAudioBuffer(sample, timestamp, rangeStart, rangeEnd, bytesPerSecond, blockAlign);
@@ -213,8 +405,8 @@ HRESULT FitSample(IMFSample* sample, LONGLONG startHns, LONGLONG endHns, bool is
 
 HRESULT PumpStream(const ExportRequest& request, IMFSourceReader* reader, IMFSinkWriter* writer,
                    DWORD readerStream, DWORD writerStream, LONGLONG startHns, LONGLONG endHns, bool isAudio,
-                   UINT32 bytesPerSecond, UINT32 blockAlign, LONGLONG defaultDuration, int progressStart,
-                   int progressEnd, bool required, ExportResult& result) {
+                   bool trimAudio, UINT32 bytesPerSecond, UINT32 blockAlign, LONGLONG defaultDuration,
+                   int progressStart, int progressEnd, bool required, ExportResult& result) {
     HRESULT hr = SeekTo(reader, startHns);
     if (FAILED(hr)) {
         result.message = FailText(L"Couldn't seek to the crop start", hr);
@@ -250,8 +442,8 @@ HRESULT PumpStream(const ExportRequest& request, IMFSourceReader* reader, IMFSin
         }
 
         bool stop = false;
-        hr = FitSample(sample.Get(), startHns, endHns, isAudio, bytesPerSecond, blockAlign, defaultDuration,
-                       stop);
+        hr = FitSample(sample.Get(), startHns, endHns, isAudio, trimAudio, bytesPerSecond, blockAlign,
+                       defaultDuration, stop);
         if (FAILED(hr)) {
             result.message = FailText(L"Couldn't trim a sample", hr);
             return hr;
@@ -280,7 +472,7 @@ HRESULT PumpStream(const ExportRequest& request, IMFSourceReader* reader, IMFSin
             return hr;
         }
 
-        if (!isAudio && span > 0) {
+        if (span > 0) {
             LONGLONG timestamp = 0;
             sample->GetSampleTime(&timestamp);
             const int percent =
@@ -310,26 +502,17 @@ ExportResult ExportMp4(const ExportRequest& request) {
     const LONGLONG startHns = SecondsToHns(request.startSeconds);
     const LONGLONG endHns = SecondsToHns(request.endSeconds);
 
-    ComPtr<IMFAttributes> readerAttributes;
-    HRESULT hr = MFCreateAttributes(&readerAttributes, 2);
-    if (FAILED(hr)) {
-        result.message = FailText(L"Couldn't start the exporter", hr);
-        return result;
-    }
-    readerAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);
-    readerAttributes->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
-
     ComPtr<IMFSourceReader> reader;
-    hr = MFCreateSourceReaderFromURL(request.inputPath.c_str(), readerAttributes.Get(), &reader);
+    HRESULT hr = OpenSourceReader(request.inputPath.c_str(), true, true, &reader);
     if (FAILED(hr)) {
-        result.message = FailText(L"Couldn't open the MP4", hr);
+        result.message = FailText(L"Couldn't open the video", hr);
         return result;
     }
 
     DWORD videoIndex = MAXDWORD;
     DWORD audioIndex = MAXDWORD;
     if (!FindStreams(reader.Get(), videoIndex, audioIndex)) {
-        result.message = L"This MP4 has no video stream.";
+        result.message = L"This file has no video stream.";
         return result;
     }
 
@@ -347,7 +530,7 @@ ExportResult ExportMp4(const ExportRequest& request) {
     UINT32 height = 0;
     MFGetAttributeSize(nativeVideo.Get(), MF_MT_FRAME_SIZE, &width, &height);
     if (width < 2 || height < 2) {
-        result.message = L"This MP4 has an unsupported frame size.";
+        result.message = L"This video has an unsupported frame size.";
         return result;
     }
     const UINT32 evenWidth = width & ~1u;
@@ -392,58 +575,22 @@ ExportResult ExportMp4(const ExportRequest& request) {
     UINT32 outHeight = evenHeight;
     MFGetAttributeSize(currentVideo.Get(), MF_MT_FRAME_SIZE, &outWidth, &outHeight);
     if (outWidth < 2 || outHeight < 2) {
-        result.message = L"This MP4 has an unsupported frame size.";
+        result.message = L"This video has an unsupported frame size.";
         return result;
     }
 
+    PreparedAudio audio;
     const bool wantAudio = !request.stripAudio && audioIndex != MAXDWORD;
-    ComPtr<IMFMediaType> currentAudio;
-    UINT32 sampleRate = 0;
-    UINT32 channels = 0;
-    UINT32 bytesPerSecond = 0;
-    UINT32 blockAlign = 0;
     if (wantAudio) {
-        reader->SetStreamSelection(audioIndex, TRUE);
-        ComPtr<IMFMediaType> nativeAudio;
-        hr = reader->GetNativeMediaType(audioIndex, 0, &nativeAudio);
-        if (FAILED(hr)) {
-            result.message = FailText(L"Couldn't read the audio format", hr);
-            return result;
-        }
-        UINT32 nativeRate = 44100;
-        UINT32 nativeChannels = 2;
-        nativeAudio->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &nativeRate);
-        nativeAudio->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &nativeChannels);
-        if (nativeChannels == 0) {
-            nativeChannels = 2;
-        }
-        const UINT32 requestedChannels = nativeChannels == 1 ? 1 : 2;
-        const UINT32 requestedRate = NearestAacRate(nativeRate);
-        hr = RequestPcm(reader.Get(), audioIndex, requestedRate, requestedChannels);
-        if (FAILED(hr)) {
-            hr = RequestPcm(reader.Get(), audioIndex, nativeRate, nativeChannels);
-        }
-        if (FAILED(hr)) {
+        hr = PrepareAudio(request.inputPath, audio);
+        if (hr == S_FALSE) {
+            audio.reader.Reset();
+        } else if (FAILED(hr)) {
             result.message = FailText(L"Couldn't decode the audio. Use Strip Audio to save the video without it", hr);
             return result;
         }
-        hr = reader->GetCurrentMediaType(audioIndex, &currentAudio);
-        if (FAILED(hr)) {
-            result.message = FailText(L"Couldn't decode the audio", hr);
-            return result;
-        }
-        currentAudio->GetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, &sampleRate);
-        currentAudio->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS, &channels);
-        currentAudio->GetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, &bytesPerSecond);
-        currentAudio->GetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, &blockAlign);
-        if (sampleRate == 0 || channels == 0 || blockAlign == 0) {
-            result.message = L"This MP4 has an unsupported audio format.";
-            return result;
-        }
-        if (bytesPerSecond == 0) {
-            bytesPerSecond = sampleRate * blockAlign;
-        }
     }
+    const bool writeAudio = wantAudio && audio.reader && audio.inputType;
 
     if (Cancelled(request)) {
         result.cancelled = true;
@@ -517,30 +664,37 @@ ExportResult ExportMp4(const ExportRequest& request) {
     }
 
     DWORD writerAudio = 0;
-    if (wantAudio) {
+    if (writeAudio) {
         ComPtr<IMFMediaType> audioOut;
-        hr = MFCreateMediaType(&audioOut);
+        if (audio.compressed) {
+            hr = CloneMediaType(audio.inputType.Get(), &audioOut);
+        } else {
+            hr = MFCreateMediaType(&audioOut);
+            if (SUCCEEDED(hr)) {
+                const UINT32 outputChannels = audio.channels == 1 ? 1u : 2u;
+                audioOut->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+                audioOut->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
+                audioOut->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, outputChannels);
+                audioOut->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, NearestAacRate(audio.sampleRate));
+                audioOut->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+                audioOut->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, outputChannels >= 2 ? 16000u : 10000u);
+            }
+        }
         if (FAILED(hr)) {
             discardOutput();
             result.message = FailText(L"Couldn't configure AAC audio", hr);
             return result;
         }
-        audioOut->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-        audioOut->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_AAC);
-        audioOut->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels);
-        audioOut->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, sampleRate);
-        audioOut->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
-        audioOut->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, channels >= 2 ? 16000u : 10000u);
         hr = writer->AddStream(audioOut.Get(), &writerAudio);
         if (FAILED(hr)) {
             discardOutput();
-            result.message = FailText(L"Couldn't start the AAC encoder", hr);
+            result.message = FailText(audio.compressed ? L"Couldn't copy the audio into the MP4" : L"Couldn't start the AAC encoder", hr);
             return result;
         }
-        hr = writer->SetInputMediaType(writerAudio, currentAudio.Get(), nullptr);
+        hr = writer->SetInputMediaType(writerAudio, audio.inputType.Get(), nullptr);
         if (FAILED(hr)) {
             discardOutput();
-            result.message = FailText(L"Couldn't match the audio format to the encoder", hr);
+            result.message = FailText(audio.compressed ? L"Couldn't copy the audio into the MP4" : L"Couldn't match the audio format to the encoder", hr);
             return result;
         }
     }
@@ -556,20 +710,18 @@ ExportResult ExportMp4(const ExportRequest& request) {
     reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
     reader->SetStreamSelection(videoIndex, TRUE);
     const LONGLONG frameDuration = 10000000LL * static_cast<LONGLONG>(fpsDen) / static_cast<LONGLONG>(fpsNum);
-    const int videoProgressEnd = wantAudio ? 92 : 99;
-    hr = PumpStream(request, reader.Get(), writer.Get(), videoIndex, writerVideo, startHns, endHns, false, 0, 0,
+    const int videoProgressEnd = writeAudio ? 92 : 99;
+    hr = PumpStream(request, reader.Get(), writer.Get(), videoIndex, writerVideo, startHns, endHns, false, false, 0, 0,
                     frameDuration, 0, videoProgressEnd, true, result);
     if (FAILED(hr)) {
         discardOutput();
         return result;
     }
 
-    if (wantAudio) {
+    if (writeAudio) {
         ReportProgress(request, 93);
-        reader->SetStreamSelection(videoIndex, FALSE);
-        reader->SetStreamSelection(audioIndex, TRUE);
-        hr = PumpStream(request, reader.Get(), writer.Get(), audioIndex, writerAudio, startHns, endHns, true,
-                        bytesPerSecond, blockAlign, 0, 93, 99, false, result);
+        hr = PumpStream(request, audio.reader.Get(), writer.Get(), audio.index, writerAudio, startHns, endHns, true,
+                        !audio.compressed, audio.bytesPerSecond, audio.blockAlign, 0, 93, 99, false, result);
         if (FAILED(hr)) {
             discardOutput();
             return result;
@@ -594,14 +746,14 @@ ProbeInfo ProbeMp4(const std::wstring& path) {
     ComPtr<IMFSourceReader> reader;
     HRESULT hr = MFCreateSourceReaderFromURL(path.c_str(), nullptr, &reader);
     if (FAILED(hr)) {
-        info.message = FailText(L"Couldn't open the MP4", hr);
+        info.message = FailText(L"Couldn't open the video", hr);
         return info;
     }
 
     DWORD videoIndex = MAXDWORD;
     DWORD audioIndex = MAXDWORD;
     if (!FindStreams(reader.Get(), videoIndex, audioIndex)) {
-        info.message = L"This MP4 has no video stream.";
+        info.message = L"This file has no video stream.";
         return info;
     }
     info.hasAudio = audioIndex != MAXDWORD;
@@ -644,7 +796,7 @@ ProbeInfo ProbeMp4(const std::wstring& path) {
 
     info.ok = info.duration > 0;
     if (!info.ok) {
-        info.message = L"Couldn't read the MP4 duration.";
+        info.message = L"Couldn't read the video duration.";
     }
     return info;
 }

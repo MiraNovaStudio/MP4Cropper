@@ -11,6 +11,7 @@
 #include <mfmediaengine.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <utility>
@@ -287,15 +288,17 @@ bool VideoPlayer::Unload() {
     impl_->acceptEvents.store(false);
     open_ = false;
     hasAudio_ = false;
+    duration_ = 0;
     if (impl_->engine) {
         impl_->engine->Pause();
         impl_->engine->Shutdown();
         impl_->engine.Reset();
     }
     impl_->notify.Reset();
-    const bool ok = CreateEngine();
-    ClearPreview();
-    return ok;
+    if (impl_->dxgiManager && impl_->device) {
+        impl_->dxgiManager->ResetDevice(impl_->device.Get(), impl_->resetToken);
+    }
+    return CreateEngine();
 }
 
 bool VideoPlayer::RefreshMetadata() {
@@ -357,6 +360,106 @@ double VideoPlayer::CurrentTime() const {
 }
 
 void VideoPlayer::RequestFrame() { dirty_ = true; }
+
+void VideoPlayer::ShowExportProgress(int percent) {
+    if (impl_ == nullptr || !impl_->swapChain || !impl_->context || width_ < 2 || height_ < 2) {
+        return;
+    }
+    percent = std::clamp(percent, 0, 100);
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = width_;
+    info.bmiHeader.biHeight = -height_;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+
+    void* bits = nullptr;
+    HDC screen = GetDC(nullptr);
+    HBITMAP dib = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    ReleaseDC(nullptr, screen);
+    if (dib == nullptr || bits == nullptr) {
+        if (dib != nullptr) {
+            DeleteObject(dib);
+        }
+        return;
+    }
+
+    HDC mem = CreateCompatibleDC(nullptr);
+    HGDIOBJ oldBitmap = SelectObject(mem, dib);
+    RECT all{0, 0, width_, height_};
+    HBRUSH background = CreateSolidBrush(RGB(18, 19, 28));
+    FillRect(mem, &all, background);
+    DeleteObject(background);
+
+    const int barW = std::clamp(width_ * 46 / 100, 220, std::max(220, width_ - 48));
+    const int barH = std::clamp(height_ / 36, 10, 16);
+    const int barX = (width_ - barW) / 2;
+    const int barY = height_ / 2;
+    const int radius = barH;
+
+    HBRUSH track = CreateSolidBrush(RGB(52, 55, 70));
+    HPEN trackPen = CreatePen(PS_SOLID, 1, RGB(52, 55, 70));
+    HGDIOBJ oldBrush = SelectObject(mem, track);
+    HGDIOBJ oldPen = SelectObject(mem, trackPen);
+    RoundRect(mem, barX, barY, barX + barW, barY + barH, radius, radius);
+
+    if (percent > 0) {
+        HBRUSH fill = CreateSolidBrush(RGB(132, 116, 255));
+        HPEN fillPen = CreatePen(PS_SOLID, 1, RGB(132, 116, 255));
+        SelectObject(mem, fill);
+        SelectObject(mem, fillPen);
+        HRGN clip = CreateRoundRectRgn(barX, barY, barX + barW + 1, barY + barH + 1, radius, radius);
+        SelectClipRgn(mem, clip);
+        const int fillW = std::max(radius, barW * percent / 100);
+        RoundRect(mem, barX, barY, barX + fillW, barY + barH, radius, radius);
+        SelectClipRgn(mem, nullptr);
+        DeleteObject(clip);
+        DeleteObject(fill);
+        DeleteObject(fillPen);
+    }
+
+    SelectObject(mem, oldBrush);
+    SelectObject(mem, oldPen);
+    DeleteObject(track);
+    DeleteObject(trackPen);
+
+    SetBkMode(mem, TRANSPARENT);
+    SetTextColor(mem, RGB(232, 234, 240));
+    const int fontPx = std::clamp(height_ / 22, 16, 28);
+    HFONT font = CreateFontW(-fontPx, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HGDIOBJ oldFont = SelectObject(mem, font);
+    wchar_t text[64];
+    swprintf_s(text, L"Saving... %d%%", percent);
+    RECT label{16, barY - fontPx - 28, width_ - 16, barY - 10};
+    DrawTextW(mem, text, -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(mem, oldFont);
+    DeleteObject(font);
+    SelectObject(mem, oldBitmap);
+    DeleteDC(mem);
+
+    ComPtr<ID3D11Texture2D> back;
+    if (SUCCEEDED(impl_->swapChain->GetBuffer(0, IID_PPV_ARGS(&back))) && impl_->device) {
+        D3D11_TEXTURE2D_DESC desc{};
+        back->GetDesc(&desc);
+        desc.BindFlags = 0;
+        desc.MiscFlags = 0;
+        desc.CPUAccessFlags = 0;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.SampleDesc.Count = 1;
+        desc.SampleDesc.Quality = 0;
+        ComPtr<ID3D11Texture2D> upload;
+        if (SUCCEEDED(impl_->device->CreateTexture2D(&desc, nullptr, &upload))) {
+            impl_->context->ClearState();
+            impl_->context->UpdateSubresource(upload.Get(), 0, nullptr, bits, static_cast<UINT>(width_ * 4), 0);
+            impl_->context->CopyResource(back.Get(), upload.Get());
+            impl_->swapChain->Present(0, 0);
+        }
+    }
+    DeleteObject(dib);
+}
 
 void VideoPlayer::Resize(int width, int height) {
     if (width < 1 || height < 1 || impl_ == nullptr || !impl_->swapChain) {
@@ -429,19 +532,19 @@ std::wstring VideoPlayer::ConsumeError() {
             const HRESULT extended = error->GetExtendedErrorCode();
             const USHORT code = error->GetErrorCode();
             if (code == MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED) {
-                lastError_ = L"This MP4 isn't supported by Windows Media Foundation.";
+                lastError_ = L"This video isn't supported by Windows Media Foundation.";
                 if (extended != S_OK) {
                     lastError_ += L" " + HrMessage(extended);
                 }
             } else if (FAILED(extended)) {
-                lastError_ = L"Couldn't play this MP4. " + HrMessage(extended);
+                lastError_ = L"Couldn't play this video. " + HrMessage(extended);
             } else {
-                lastError_ = L"Couldn't play this MP4.";
+                lastError_ = L"Couldn't play this video.";
             }
         }
     }
     if (lastError_.empty()) {
-        lastError_ = L"Couldn't play this MP4.";
+        lastError_ = L"Couldn't play this video.";
     }
     return lastError_;
 }

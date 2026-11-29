@@ -69,6 +69,7 @@ struct App {
     bool pendingSeek = false;
     bool errorShown = false;
     bool exporting = false;
+    int exportProgress = 0;
     bool closeAfterExport = false;
     bool stripAudio = false;
     std::atomic<bool> cancelExport{false};
@@ -143,7 +144,7 @@ void Layout(App* app) {
     const int toolbarH = Scale(app->hwnd, 68);
     const int buttonH = Scale(app->hwnd, 36);
     const int buttonY = (toolbarH - buttonH) / 2;
-    const int openW = Scale(app->hwnd, 136);
+    const int openW = Scale(app->hwnd, 148);
     const int playW = Scale(app->hwnd, 104);
     const int saveW = Scale(app->hwnd, 140);
     const int stripW = Scale(app->hwnd, 156);
@@ -346,8 +347,8 @@ void OpenPath(App* app, const std::wstring& path) {
     if (app->exporting) {
         return;
     }
-    if (!IsMp4Path(path)) {
-        MessageBoxW(app->hwnd, L"Only MP4 files are supported.", L"Video Cropper", MB_ICONINFORMATION);
+    if (!IsVideoPath(path)) {
+        MessageBoxW(app->hwnd, L"Open an MP4 or MOV file.", L"Video Cropper", MB_ICONINFORMATION);
         return;
     }
     if (app->playing) {
@@ -387,9 +388,9 @@ std::wstring PickOpenFile(HWND owner) {
     if (FAILED(hr)) {
         return {};
     }
-    COMDLG_FILTERSPEC filters[] = {{L"MP4 video", L"*.mp4"}};
-    dialog->SetFileTypes(1, filters);
-    dialog->SetTitle(L"Open MP4");
+    COMDLG_FILTERSPEC filters[] = {{L"Video", L"*.mp4;*.mov"}, {L"MP4 video", L"*.mp4"}, {L"QuickTime movie", L"*.mov"}};
+    dialog->SetFileTypes(3, filters);
+    dialog->SetTitle(L"Open video");
     DWORD options = 0;
     dialog->GetOptions(&options);
     dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_STRICTFILETYPES);
@@ -488,14 +489,6 @@ void FinishExport(App* app, ExportResult* result) {
         DestroyWindow(app->hwnd);
         return;
     }
-    if (owned->cancelled) {
-        SetStatus(app, L"Export cancelled.");
-    } else if (!owned->ok) {
-        SetStatus(app, owned->message);
-        MessageBoxW(app->hwnd, owned->message.c_str(), L"Video Cropper", MB_ICONWARNING);
-    } else {
-        SetStatus(app, L"Saved " + owned->message);
-    }
 
     if (!app->path.empty()) {
         app->restoring = true;
@@ -507,6 +500,15 @@ void FinishExport(App* app, ExportResult* result) {
             UpdateChrome(app);
             MessageBoxW(app->hwnd, app->player.LastError().c_str(), L"Video Cropper", MB_ICONWARNING);
         }
+    }
+
+    if (owned->cancelled) {
+        SetStatus(app, L"Export cancelled.");
+    } else if (!owned->ok) {
+        SetStatus(app, owned->message);
+        MessageBoxW(app->hwnd, owned->message.c_str(), L"Video Cropper", MB_ICONWARNING);
+    } else {
+        SetStatus(app, L"Saved " + owned->message);
     }
 }
 
@@ -536,7 +538,8 @@ void StartExport(App* app) {
     }
     app->player.Unload();
     app->frameShown = false;
-    InvalidateRect(app->video, nullptr, TRUE);
+    app->exportProgress = 0;
+    app->player.ShowExportProgress(0);
 
     auto* job = new ExportJob();
     job->hwnd = app->hwnd;
@@ -641,7 +644,11 @@ struct AboutState {
     HFONT versionFont = nullptr;
     HFONT creditFont = nullptr;
     bool pressed = false;
+    bool hot = false;
 };
+
+void AddRoundRect(Gdiplus::GraphicsPath& path, const Gdiplus::RectF& rect, float radius);
+Gdiplus::Color ToColor(COLORREF color);
 
 void PaintAbout(HWND hwnd, AboutState* state) {
     PAINTSTRUCT paint{};
@@ -651,11 +658,11 @@ void PaintAbout(HWND hwnd, AboutState* state) {
     const int dpi = static_cast<int>(GetDpiForWindow(hwnd));
     auto S = [&](int px) { return MulDiv(px, dpi, 96); };
 
-    HBRUSH background = CreateSolidBrush(RGB(46, 46, 50));
+    HBRUSH background = CreateSolidBrush(Theme::Window);
     FillRect(hdc, &client, background);
     DeleteObject(background);
 
-    HPEN border = CreatePen(PS_SOLID, 1, RGB(72, 72, 78));
+    HPEN border = CreatePen(PS_SOLID, 1, Theme::Frame);
     HGDIOBJ oldPen = SelectObject(hdc, border);
     HGDIOBJ oldBrush = SelectObject(hdc, GetStockObject(HOLLOW_BRUSH));
     Rectangle(hdc, 0, 0, client.right, client.bottom);
@@ -667,20 +674,21 @@ void PaintAbout(HWND hwnd, AboutState* state) {
     RECT title = client;
     title.top = S(36);
     title.bottom = title.top + S(40);
-    SetTextColor(hdc, RGB(245, 245, 245));
+    SetTextColor(hdc, Theme::Text);
     HGDIOBJ oldFont = SelectObject(hdc, state->titleFont);
     DrawTextW(hdc, L"VideoCropper", -1, &title, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     RECT version = client;
     version.top = S(92);
     version.bottom = version.top + S(28);
+    SetTextColor(hdc, Theme::Label);
     SelectObject(hdc, state->versionFont);
     DrawTextW(hdc, L"Version " VIDEOCROPPER_VERSION_STRINGW, -1, &version, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     RECT credit = client;
     credit.top = S(148);
     credit.bottom = credit.top + S(24);
-    SetTextColor(hdc, RGB(168, 168, 174));
+    SetTextColor(hdc, Theme::Muted);
     SelectObject(hdc, state->creditFont);
     DrawTextW(hdc, L"\u00A9 2026 MiraNova Studio", -1, &credit, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
@@ -690,20 +698,35 @@ void PaintAbout(HWND hwnd, AboutState* state) {
     state->ok.top = S(198);
     state->ok.right = state->ok.left + buttonW;
     state->ok.bottom = state->ok.top + buttonH;
-    const COLORREF buttonColor = state->pressed ? RGB(36, 92, 210) : RGB(47, 120, 246);
-    HBRUSH button = CreateSolidBrush(buttonColor);
-    HPEN buttonPen = CreatePen(PS_SOLID, 1, buttonColor);
-    SelectObject(hdc, button);
-    SelectObject(hdc, buttonPen);
-    RoundRect(hdc, state->ok.left, state->ok.top, state->ok.right, state->ok.bottom, S(8), S(8));
+    COLORREF buttonColor = Theme::Accent;
+    if (state->pressed) {
+        buttonColor = Theme::AccentDown;
+    } else if (state->hot) {
+        buttonColor = Theme::AccentHot;
+    }
+    const float left = static_cast<float>(state->ok.left);
+    const float top = static_cast<float>(state->ok.top);
+    const float width = static_cast<float>(state->ok.right - state->ok.left);
+    const float height = static_cast<float>(state->ok.bottom - state->ok.top);
+    Gdiplus::Graphics g(hdc);
+    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+    Gdiplus::GraphicsPath pill;
+    AddRoundRect(pill, Gdiplus::RectF(left + 0.5f, top + 0.5f, width - 1.f, height - 1.f), height / 2.f);
+    Gdiplus::SolidBrush fillBrush(ToColor(buttonColor));
+    g.FillPath(&fillBrush, &pill);
+    Gdiplus::FontFamily family(L"Segoe UI");
+    const Gdiplus::FontFamily* face = family.IsAvailable() ? &family : Gdiplus::FontFamily::GenericSansSerif();
+    Gdiplus::Font font(face, static_cast<float>(S(14)), Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+    Gdiplus::StringFormat format(Gdiplus::StringFormat::GenericTypographic());
+    format.SetAlignment(Gdiplus::StringAlignmentCenter);
+    format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::SolidBrush textBrush(ToColor(RGB(244, 245, 248)));
+    g.DrawString(L"OK", -1, &font, Gdiplus::RectF(left, top, width, height), &format, &textBrush);
+
     SelectObject(hdc, oldBrush);
     SelectObject(hdc, oldPen);
-    DeleteObject(button);
-    DeleteObject(buttonPen);
-
-    SetTextColor(hdc, RGB(255, 255, 255));
-    SelectObject(hdc, state->versionFont);
-    DrawTextW(hdc, L"OK", -1, &state->ok, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     SelectObject(hdc, oldFont);
     EndPaint(hwnd, &paint);
 }
@@ -736,6 +759,25 @@ LRESULT CALLBACK AboutProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_ERASEBKGND:
         return 1;
+    case WM_MOUSEMOVE: {
+        POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        const bool hot = PtInRect(&state->ok, point) != FALSE;
+        if (hot != state->hot) {
+            state->hot = hot;
+            InvalidateRect(hwnd, &state->ok, FALSE);
+        }
+        if (hot) {
+            TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&track);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        if (state->hot) {
+            state->hot = false;
+            InvalidateRect(hwnd, &state->ok, FALSE);
+        }
+        return 0;
     case WM_LBUTTONDOWN: {
         POINT point{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
         if (PtInRect(&state->ok, point)) {
@@ -968,7 +1010,7 @@ void PaintVideo(App* app, HWND hwnd) {
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, RGB(170, 170, 180));
         HFONT previous = static_cast<HFONT>(SelectObject(hdc, app->font));
-        const wchar_t* text = app->mediaReady ? L"" : L"Drop an MP4 here, or click Open MP4";
+        const wchar_t* text = app->mediaReady ? L"" : L"Drop an MP4 or MOV here, or click Open Video";
         DrawTextW(hdc, text, -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(hdc, previous);
     }
@@ -1010,6 +1052,13 @@ LRESULT CALLBACK VideoProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         return 1;
     case WM_PAINT:
+        if (app->exporting) {
+            PAINTSTRUCT paint{};
+            BeginPaint(hwnd, &paint);
+            EndPaint(hwnd, &paint);
+            app->player.ShowExportProgress(app->exportProgress);
+            return 0;
+        }
         if (app->frameShown && app->player.IsOpen()) {
             PAINTSTRUCT paint{};
             BeginPaint(hwnd, &paint);
@@ -1233,12 +1282,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         app->background = CreateSolidBrush(Theme::Window);
         app->black = CreateSolidBrush(RGB(0, 0, 0));
         EnableDarkTitle(hwnd);
-        app->openButton = CreatePill(hwnd, IDC_OPEN, L"Open MP4", app->instance);
+        app->openButton = CreatePill(hwnd, IDC_OPEN, L"Open Video", app->instance);
         app->playButton = CreatePill(hwnd, IDC_PLAY, L"Play", app->instance);
         app->saveButton = CreatePill(hwnd, IDC_SAVE, L"Save Crop", app->instance);
         app->stripButton = CreatePill(hwnd, IDC_STRIP, L"Strip Audio", app->instance);
         app->exitButton = CreatePill(hwnd, IDC_EXIT, L"Exit", app->instance);
-        app->status = CreateWindowExW(0, L"VideoCropperStatus", L"Open an MP4 to get started.", WS_CHILD | WS_VISIBLE, 0,
+        app->status = CreateWindowExW(0, L"VideoCropperStatus", L"Open an MP4 or MOV to get started.", WS_CHILD | WS_VISIBLE, 0,
                                      0, 80, 28, hwnd, nullptr, app->instance, nullptr);
         app->noAudioLabel =
             CreateWindowExW(0, L"VideoCropperNoAudio", L"No audio", WS_CHILD, 0, 0, 80, 28, hwnd, nullptr, app->instance,
@@ -1367,7 +1416,16 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
     case WM_EXPORT_PROGRESS:
         if (app->exporting) {
-            SetStatus(app, L"Saving... " + std::to_wstring(static_cast<int>(wParam)) + L"%");
+            int percent = static_cast<int>(wParam);
+            if (percent < 0) {
+                percent = 0;
+            }
+            if (percent > 100) {
+                percent = 100;
+            }
+            app->exportProgress = percent;
+            app->player.ShowExportProgress(percent);
+            SetStatus(app, L"Saving... " + std::to_wstring(percent) + L"%");
         }
         return 0;
     case WM_EXPORT_FINISHED:
@@ -1664,7 +1722,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
 
     ShowWindow(hwnd, show);
     UpdateWindow(hwnd);
-    if (argc >= 2 && IsMp4Path(argv[1])) {
+    if (argc >= 2 && IsVideoPath(argv[1])) {
         OpenPath(app.get(), argv[1]);
     }
 

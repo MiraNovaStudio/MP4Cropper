@@ -42,6 +42,7 @@ if errorlevel 1 (
 set "MAKENSIS="
 if exist "%ProgramFiles(x86)%\NSIS\makensis.exe" set "MAKENSIS=%ProgramFiles(x86)%\NSIS\makensis.exe"
 if not defined MAKENSIS if exist "%ProgramFiles%\NSIS\makensis.exe" set "MAKENSIS=%ProgramFiles%\NSIS\makensis.exe"
+if not defined MAKENSIS if exist "%LOCALAPPDATA%\Temp\nsis\nsis-3.13\makensis.exe" set "MAKENSIS=%LOCALAPPDATA%\Temp\nsis\nsis-3.13\makensis.exe"
 if not defined MAKENSIS (
   for /f "delims=" %%M in ('where makensis 2^>nul') do set "MAKENSIS=%%M"
 )
