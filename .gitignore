@@ -12,3 +12,4 @@ Release/
 *.opensdf
 *.VC.db
 *.VC.opendb
+installer/redist/

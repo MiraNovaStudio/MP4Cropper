@@ -46,6 +46,24 @@ You can also pass an MP4 on the command line and it opens on launch:
 VideoCropper.exe C:\Videos\clip.mp4
 ```
 
+## Installer
+
+The setup program is built with [NSIS](https://nsis.sourceforge.io/) (Nullsoft Scriptable Install System). It packages the Release build together with the Visual C++ runtime libraries the app needs, then installs VideoCropper for the current user. No administrator prompt is required.
+
+1. Install [NSIS 3](https://nsis.sourceforge.io/Download).
+2. Build **Release | x64** so `bin\x64\Release\VideoCropper.exe` exists.
+3. Run:
+
+```bat
+installer\build-installer.bat
+```
+
+The script copies `vcruntime140.dll`, `vcruntime140_1.dll`, and `msvcp140.dll` from your Visual Studio redistributable folder, then compiles `installer\VideoCropper.nsi`.
+
+The setup file is written to `bin\VideoCropper-<version>-Setup.exe`. The version comes from `src\Version.h`.
+
+Running the setup installs VideoCropper to `%LOCALAPPDATA%\Programs\VideoCropper`, adds a Start menu shortcut, and lists it in Windows Settings under Apps. Uninstall from there, or run `Uninstall.exe` in the install folder.
+
 ## Notes
 
 Only MP4 files are supported. The preview uses Media Foundation and Direct3D 11. Save Crop encodes H.264 video and AAC audio for the kept range.
