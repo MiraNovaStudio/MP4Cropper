@@ -2,8 +2,6 @@
 
 VideoCropper is a small Windows app for trimming an MP4. Open a video, drag the timeline to choose what to keep, and save that range as a new file. The original is never overwritten.
 
-Version 0.1.1. © 2026 MiraNova Studio.
-
 ## What you can do
 
 - Open an MP4 from the **Open MP4** button, or drop one onto the window.
@@ -51,3 +49,12 @@ VideoCropper.exe C:\Videos\clip.mp4
 ## Notes
 
 Only MP4 files are supported. The preview uses Media Foundation and Direct3D 11. Save Crop encodes H.264 video and AAC audio for the kept range.
+
+## Version
+
+Version 0.1.1. 
+
+## License
+
+[MIT](./LICENSE) © 2026 MiraNova Studio.
+
