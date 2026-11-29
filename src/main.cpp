@@ -675,7 +675,7 @@ void PaintAbout(HWND hwnd, AboutState* state) {
     version.top = S(92);
     version.bottom = version.top + S(28);
     SelectObject(hdc, state->versionFont);
-    DrawTextW(hdc, L"Version 0.1", -1, &version, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextW(hdc, L"Version " VIDEOCROPPER_VERSION_STRINGW, -1, &version, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     RECT credit = client;
     credit.top = S(148);

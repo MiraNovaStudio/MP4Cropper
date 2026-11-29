@@ -70,7 +70,7 @@ Only MP4 files are supported. The preview uses Media Foundation and Direct3D 11.
 
 ## Version
 
-Version 0.1.1. 
+Version 0.1.2. 
 
 ## License
 
